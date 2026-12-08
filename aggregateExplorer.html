@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="en">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<title>Pie Chart Data</title>
+	<style>
+		body { max-width: 1100px; margin: 3rem auto; padding: 0 1rem; font: 16px/1.5 system-ui, sans-serif; color: #202124; }
+		h1, h2 { line-height: 1.2; }
+		.status { padding: .8rem 1rem; border-radius: 6px; background: #f1f3f4; }
+		.status.ok { color: #146c2e; background: #e6f4ea; }
+		.status.error { color: #b3261e; background: #fce8e6; }
+		.table-wrap { overflow: auto; max-height: 65vh; border: 1px solid #dadce0; border-radius: 6px; }
+		table { width: 100%; border-collapse: collapse; text-align: left; }
+		th, td { padding: .55rem .75rem; border-bottom: 1px solid #dadce0; }
+		th { background: #f6f8fa; }
+		thead th { position: sticky; top: 0; }
+		td.number { text-align: right; font-variant-numeric: tabular-nums; }
+		section { margin: 2rem 0; }
+		th[scope="row"] { white-space: nowrap; }
+		caption { padding: .65rem .75rem; text-align: left; font-size: 1.1rem; font-weight: 600; }
+		details { margin: 2rem 0; }
+		summary { cursor: pointer; font-size: 1.25rem; font-weight: 600; margin-bottom: 1rem; }
+	</style>
+</head>
+<body>
+	<h1>Pie Chart Data</h1>
+	<p id="status" class="status" role="status" aria-live="polite">Loading tidied_data.csv…</p>
+
+	<section aria-labelledby="summary-heading">
+		<h2 id="summary-heading">Error summary by percentage and alignment</h2>
+		<div id="summary"></div>
+		<p>Error is calculated as <code>Answer - Actual</code>.</p>
+	</section>
+
+	<details>
+		<summary>Show all CSV records</summary>
+		<div class="table-wrap">
+			<table>
+				<caption id="record-count"></caption>
+				<thead>
+					<tr>
+						<th scope="col">Alignment</th>
+						<th scope="col">Actual</th>
+						<th scope="col">Answer</th>
+						<th scope="col">Question index</th>
+						<th scope="col">Respondent ID</th>
+					</tr>
+				</thead>
+				<tbody id="records"></tbody>
+			</table>
+		</div>
+	</details>
+
+	<script type="importmap">
+		{
+			"imports": {
+				"d3": "https://cdn.jsdelivr.net/npm/d3@7/+esm"
+			}
+		}
+	</script>
+	<script type="module">
+		const status = document.getElementById("status");
+		try {
+			const {
+				Alignments,
+				data,
+				filterByChart,
+				calcAverageError,
+				calcAverageAbsError,
+				calcStdDevError,
+				calcMedianError
+			} = await import("./aggregate.js");
+			const rows = await data;
+			const percentages = [...new Set(rows.map(row => row.Actual))].sort((a, b) => a - b);
+			const alignmentGroups = [
+				{ label: "Top CW", values: [Alignments.TOP_CW] },
+				{ label: "Top CCW", values: [Alignments.TOP_CCW] },
+				{ label: "Right CW", values: [Alignments.RIGHT_CW] },
+				{ label: "Rand CW (combined)", values: [Alignments.RAND1_CW, Alignments.RAND2_CW] }
+			];
+			const headers = [
+				"Alignment",
+				"Average answer",
+				"Mean error",
+				"Mean absolute error",
+				"Error standard deviation",
+				"Median error",
+				"Records"
+			];
+			const summary = document.getElementById("summary");
+			const records = document.getElementById("records");
+
+			for (const percentage of percentages) {
+				const wrapper = document.createElement("div");
+				wrapper.className = "table-wrap";
+				const table = document.createElement("table");
+				const caption = document.createElement("caption");
+				caption.textContent = `${percentage}%`;
+				table.append(caption);
+
+				const thead = document.createElement("thead");
+				const headerRow = document.createElement("tr");
+				headers.forEach(label => {
+					const th = document.createElement("th");
+					th.scope = "col";
+					th.textContent = label;
+					headerRow.append(th);
+				});
+				thead.append(headerRow);
+				table.append(thead);
+
+				const tbody = document.createElement("tbody");
+
+				for (const alignment of alignmentGroups) {
+					const chartRows = await filterByChart([percentage], alignment.values);
+					const averageError = calcAverageError(chartRows);
+					const tr = document.createElement("tr");
+
+					const alignmentCell = document.createElement("th");
+					alignmentCell.scope = "row";
+					alignmentCell.textContent = alignment.label;
+					tr.append(alignmentCell);
+
+					const averageAnswerCell = document.createElement("td");
+					averageAnswerCell.className = "number";
+					averageAnswerCell.textContent = (percentage + averageError).toFixed(2);
+					tr.append(averageAnswerCell);
+
+					[
+						averageError.toFixed(2),
+						calcAverageAbsError(chartRows).toFixed(2),
+						calcStdDevError(chartRows).toFixed(2),
+						calcMedianError(chartRows).toFixed(2),
+						chartRows.length
+					].forEach(value => {
+						const td = document.createElement("td");
+						td.className = "number";
+						td.textContent = value;
+						tr.append(td);
+					});
+					tbody.append(tr);
+				}
+				table.append(tbody);
+				wrapper.append(table);
+				summary.append(wrapper);
+			}
+
+			for (const row of rows) {
+				const tr = document.createElement("tr");
+				[
+					row.Alignment,
+					row.Actual,
+					row.Answer,
+					row.QuestionIndex,
+					row.RespondentID
+				].forEach((value, index) => {
+					const td = document.createElement("td");
+					td.textContent = value;
+					if (index > 0) td.className = "number";
+					tr.append(td);
+				});
+				records.append(tr);
+			}
+
+			document.getElementById("record-count").textContent = `All ${rows.length} records`;
+			status.textContent = `Loaded ${rows.length} records from tidied_data.csv.`;
+			status.className = "status ok";
+		} catch (error) {
+			status.textContent = `Unable to load or display tidied_data.csv: ${error.message}`;
+			status.className = "status error";
+		}
+	</script>
+</body>
+</html>
