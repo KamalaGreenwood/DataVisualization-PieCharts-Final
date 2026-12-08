@@ -26,11 +26,11 @@ with open('A3 Pie Chart Ordered.csv', 'r') as infile, open('tidied_data.csv', 'w
     writer.writerow(['Alignment', 'Actual', 'Answer', 'QuestionIndex', 'RespondentID'])
 
     # Get pie chart information from header
-    pie_chart_info = next(reader)[FIRST_QUESTION_INDEX:LAST_QUESTION_INDEX + 1]
-
-    # Remove QID43
-    qid43_index = pie_chart_info.index('QID43')
-    pie_chart_info.pop(qid43_index)
+    pie_chart_info = list(enumerate(
+        next(reader)[FIRST_QUESTION_INDEX:LAST_QUESTION_INDEX + 1],
+        start=FIRST_QUESTION_INDEX
+    ))
+    pie_chart_info = [(column_index, qid) for column_index, qid in pie_chart_info if qid != 'QID43']
 
     # Skip other header rows
     next(reader)
@@ -47,9 +47,8 @@ with open('A3 Pie Chart Ordered.csv', 'r') as infile, open('tidied_data.csv', 'w
             continue
 
         # Write a tidy row for each question
-        for i in range(len(pie_chart_info)):
-            qid = pie_chart_info[i]
-            answer = row[FIRST_QUESTION_INDEX + i]
+        for column_index, qid in pie_chart_info:
+            answer = row[column_index]
             if answer:
                 alignment, actual = extract_pie_chart_info(qid)
                 question_index = extract_question_index(qid, row[DISPLAY_ORDER_INDEX])
