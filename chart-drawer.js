@@ -1,3 +1,6 @@
+import * as d3 from "d3";
+import * as aggregate from "./aggregate.js";
+
 // CHART SETTINGS
 const width = 300;
 const margin = 60;
@@ -8,87 +11,153 @@ const strokeColor = "#000000";
 const strokeWidthPx = 3;
 const dotRadiusPx = 0;
 const percentages = [0.05, 0.1, 0.15, 0.25, 0.35, 0.4, 0.5, 0.6, 0.75, 0.85, 0.95];
-const randAlignmentMinDegreesFromCardinal = 10;
 
+// HISTOGRAM SETTINGS
+const binRounding = 1;
+const modeHeightPx = 50;
+const tickOpacity = 0.65;
+const tickGroups = [
+    {
+        id: "top-cw",
+        label: "Top CW",
+        alignments: [aggregate.Alignments.TOP_CW],
+        color: "#e41a1c",
+        visible: true
+    },
+    {
+        id: "top-ccw",
+        label: "Top CCW",
+        alignments: [aggregate.Alignments.TOP_CCW],
+        color: "#377eb8",
+        visible: true
+    },
+    {
+        id: "right-cw",
+        label: "Right CW",
+        alignments: [aggregate.Alignments.RIGHT_CW],
+        color: "#4daf4a",
+        visible: true
+    },
+    {
+        id: "random-cw",
+        label: "Random CW (Rand1 + Rand2)",
+        alignments: [aggregate.Alignments.RAND1_CW, aggregate.Alignments.RAND2_CW],
+        color: "#984ea3",
+        visible: true
+    }
+];
 
-/**
- * Creates ticks around the pie chart for the given percentage, alignment, and direction.
- * @param {number} percentage Fraction assigned to the highlighted slice, from 0 to 1.
- * @returns A D3 selection containing the generated SVG path elements.
- */
-function generateTicks(percentage) {
-    //here I am loading the data
-    d3.csv("./tidied_data.csv").then(data => {
-        //console.log(data); //checking data exists :)
-        
-        //here I am making an array of {answer: count} for the given percentage
-        let answers = {};
-        for (const line of data) {
-            if (line["Actual"] === (percentage * 100).toString()) {
-                answers[line["Answer"]] = (answers[line["Answer"]] || 0) + 1;
-            }
-        }
-        
-        //here I test that the array functions correctly
-        //for (const [answer, count] of Object.entries(answers)) {
-        //    console.log(`${percentage * 100}%: ${answer}: ${count}`);
-        //}
-        
-        // set the dimensions and margins of the graph
-        var margin = {top: 30, right: 30, bottom: 70, left: 60},
-            width = 460 - margin.left - margin.right,
-            height = 400 - margin.top - margin.bottom;
+const tooltip = d3.select("body")
+    .append("div")
+    .attr("class", "chart-tooltip")
+    .style("position", "fixed")
+    .style("z-index", "1000")
+    .style("pointer-events", "none")
+    .style("opacity", 0)
+    .style("background", "#222")
+    .style("color", "#fff")
+    .style("padding", "6px 9px")
+    .style("border-radius", "4px")
+    .style("font-family", "Arial, sans-serif")
+    .style("white-space", "pre-line");
 
-        // append the svg object to the body of the page
-        var svg = d3.select("#main")
-        .append("svg")
-            .attr("width", width + margin.left + margin.right)
-            .attr("height", height + margin.top + margin.bottom)
-        .append("g")
-            .attr("transform",
-                "translate(" + margin.left + "," + margin.top + ")");
+function createTickControls() {
+    const controls = d3.select("#main")
+        .append("div")
+        .attr("class", "tick-controls")
+        .style("display", "grid")
+        .style("grid-template-columns", "repeat(auto-fit, minmax(260px, 1fr))")
+        .style("gap", "8px 18px")
+        .style("margin", "12px 0")
+        .style("color", "#fff")
+        .style("font", "14px Arial, sans-serif");
 
-        // X axis
-        var x = d3.scaleBand()
-        .range([ 0, width ])
-        .domain(Object.keys(answers))
-        .padding(0.2);
-        svg.append("g")
-        .attr("transform", "translate(0," + height + ")")
-        .call(d3.axisBottom(x))
-        .selectAll("text")
-            .attr("transform", "translate(-10,0)rotate(-45)")
-            .style("text-anchor", "end");
+    controls.append("strong")
+        .style("grid-column", "1 / -1")
+        .text("Tick overlays");
 
-        // Add Y axis
-        var y = d3.scaleLinear()
-        .domain([0, d3.max(Object.values(answers))])
-        .range([ height, 0]);
-        svg.append("g")
-        .call(d3.axisLeft(y));
+    for (const group of tickGroups) {
+        const row = controls.append("div")
+            .style("display", "flex")
+            .style("align-items", "center")
+            .style("gap", "8px");
 
-        // Bars
-        svg.selectAll("mybar")
-        .data(Object.entries(answers))
-        .enter()
-        .append("rect")
-            .attr("x", function(d) { return x(d[0]); })
-            .attr("y", function(d) { return y(d[1]); })
-            .attr("width", x.bandwidth())
-            .attr("height", function(d) { return height - y(d[1]); })
-            .attr("fill", "#69b3a2")
-    })
-    .catch(error => console.error("Could not load tidied_data.csv:", error));
+        row.append("input")
+            .attr("type", "checkbox")
+            .property("checked", group.visible)
+            .on("change", function() {
+                group.visible = this.checked;
+                d3.selectAll(`.tick-overlay-${group.id}`)
+                    .style("display", group.visible ? null : "none");
+            });
+
+        row.append("span")
+            .style("color", group.color)
+            .style("min-width", "150px")
+            .text(group.label);
+    }
 }
 
 /**
- * Creates ticks around the pie chart for the given percentage, alignment, and direction.
+ * Draws a pie and overlays each alignment group's guesses using a shared top-start reference.
  * @param {number} percentage Fraction assigned to the highlighted slice, from 0 to 1.
- * @param {number} alignmentDegrees Starting angle in degrees (0 is top, 90 is right).
- * @param {boolean} clockwise Whether the chart sweeps clockwise from the start angle.
- * @returns A D3 selection containing the generated SVG path elements.
+ * @returns {Promise<void>} Resolves after the overlay ticks have been added.
  */
-function generateTicksAligned(percentage, alignmentDegrees, clockwise) {}
+async function generateTicks(percentage) {
+    const piePaths = generatePiePaths(percentage, 0, true);
+    const chart = d3.select(piePaths.node().parentNode);
+    const radius = width / 2 - margin;
+    const datasets = await Promise.all(tickGroups.map(async group => {
+        const rows = await aggregate.filterByChart([percentage * 100], group.alignments);
+        return {
+            group,
+            histogram: aggregate.generateAnswerHistogram(rows, binRounding),
+            total: rows.length
+        };
+    }));
+
+    const strokeWidth = radius * 2 * Math.PI / (100 / binRounding);
+
+    for (const { group, histogram, total } of datasets) {
+        const groupMaxCount = Math.max(1, ...Object.values(histogram));
+        const tickLayer = chart.append("g")
+            .attr("class", `tick-overlay tick-overlay-${group.id}`)
+            .attr("opacity", tickOpacity)
+            .style("display", group.visible ? null : "none");
+
+        for (const [value, count] of Object.entries(histogram)) {
+            const angle = Number(value) / 100 * 2 * Math.PI;
+            const tickLength = count / groupMaxCount * modeHeightPx;
+
+            tickLayer.append("line")
+                .attr("x1", radius * Math.sin(angle))
+                .attr("y1", -radius * Math.cos(angle))
+                .attr("x2", (radius + tickLength) * Math.sin(angle))
+                .attr("y2", -(radius + tickLength) * Math.cos(angle))
+                .attr("stroke", group.color)
+                .attr("stroke-width", `${strokeWidth}px`)
+                .on("pointerenter pointermove", event => {
+                    const comparison = datasets
+                        .filter(dataset => dataset.group.visible)
+                        .map(dataset => {
+                            const responses = dataset.histogram[value] || 0;
+                            const share = dataset.total === 0
+                                ? 0
+                                : responses / dataset.total * 100;
+                            return `${dataset.group.label}: ${responses}/${dataset.total} (${share.toFixed(1)}%)`;
+                        })
+                        .join("\n");
+
+                    tooltip
+                        .style("opacity", 1)
+                        .style("left", `${event.clientX + 10}px`)
+                        .style("top", `${event.clientY + 10}px`)
+                        .text(`Guess: ${value}%\n${comparison}`);
+                })
+                .on("pointerleave", () => tooltip.style("opacity", 0));
+        }
+    }
+}
 
 /**
  * Creates a pie chart for the given percentage, alignment, and direction.
@@ -149,34 +218,5 @@ function generatePiePaths(percentage, alignmentDegrees, clockwise) {
     return paths;
 }
 
-// Generate pie charts of the alignments and directions of interest for each percentage.
-function generateAllAlignments() {
-    for (const p of percentages) {
-        // Top alignment, clockwise.
-        generatePiePaths(p, 0, true);
-        generateTicksAligned(p, 0, true);
-
-        // Top alignment, counterclockwise.
-        generatePiePaths(p, 0, false);
-        generateTicksAligned(p, 0, false);
-
-        //Right alignment, clockwise.
-        generatePiePaths(p, 0, true);
-        generateTicksAligned(p, 0, true);
-
-        //Two random alignments, clockwise.
-        for (let i = 1; i <= 2; i++) {
-            const quadrant = Math.floor(Math.random() * 4);
-            const offsetDegrees = Math.floor(Math.random() * (90 - 2 * randAlignmentMinDegreesFromCardinal)) + randAlignmentMinDegreesFromCardinal;
-            const alignmentDegrees = quadrant * 90 + offsetDegrees;
-            generatePiePaths(p, alignmentDegrees, true);
-            generateTicksAligned(p, alignmentDegrees, true);
-        }
-    }
-}
-
-// Generate pie charts of only top alignment for each percentage.
-for (const p of percentages) {
-    generatePiePaths(p, 0, true);
-    generateTicks(p);
-}
+createTickControls();
+await Promise.all(percentages.map(generateTicks));

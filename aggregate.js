@@ -74,3 +74,11 @@ export function calcMedianError(data) {
         return errors[Math.floor(errors.length / 2)];
     }
 }
+
+export function generateAnswerHistogram(data, round) {
+    let histogram = {};
+    for (const d of data) {
+        histogram[Math.round(d.Answer / round) * round] = (histogram[Math.round(d.Answer / round) * round] || 0) + 1;
+    }
+    return histogram;
+}
