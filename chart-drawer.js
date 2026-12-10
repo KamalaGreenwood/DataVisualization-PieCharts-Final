@@ -42,7 +42,7 @@ const tickGroups = [
         id: "random-cw",
         label: "Random CW (Rand1 + Rand2)",
         alignments: [aggregate.Alignments.RAND1_CW, aggregate.Alignments.RAND2_CW],
-        color: "#984ea3",
+        color: "#ff7f00",
         visible: true
     }
 ];
