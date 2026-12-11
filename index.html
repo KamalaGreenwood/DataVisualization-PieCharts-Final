@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>A1:Kamala </title>
+  <style>
+    body {
+      margin: 0;
+      padding: 16px;
+      background-color: #2b2b2b;
+      font-family: Arial, sans-serif;
+    }
+
+    #main {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-start;
+      gap: 12px;
+    }
+
+    .page-header {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      margin-bottom: 12px;
+      padding: 8px 0;
+      background-color: #2b2b2b;
+      border-bottom: 1px solid #555;
+    }
+
+    .pie-chart-card {
+      box-sizing: border-box;
+      display: flex;
+      flex: 1 1 100%;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 12px;
+      min-width: 0;
+      padding: 8px;
+    }
+
+    .pie-chart-svg {
+      flex: 0 1 300px;
+      width: 300px;
+      max-width: 100%;
+      height: auto;
+    }
+
+    .chart-summary {
+      flex: 1 1 700px;
+      min-width: 0;
+      color: #fff;
+    }
+
+    .chart-summary-scroll {
+      width: 100%;
+      overflow-x: auto;
+    }
+
+    .chart-summary-table {
+      width: 100%;
+      min-width: 700px;
+      border-collapse: collapse;
+      color: #fff;
+      font-size: 12px;
+      text-align: left;
+    }
+
+    .chart-summary-table caption {
+      padding: 4px 6px;
+      font-weight: bold;
+      text-align: left;
+    }
+
+    .chart-summary-table th,
+    .chart-summary-table td {
+      padding: 4px 6px;
+      border-bottom: 1px solid #555;
+      vertical-align: top;
+    }
+
+    .chart-summary-table th {
+      white-space: nowrap;
+    }
+  </style>
+</head>
+<body>
+    <header id="tick-controls" class="page-header"></header>
+    <div id="main"></div>
+    <script type="importmap">
+    {
+      "imports": {
+        "d3": "https://cdn.jsdelivr.net/npm/d3@7/+esm"
+      }
+    }
+    </script>
+    <script type="module" src="chart-drawer.js"></script>
+</body>
+</html>
