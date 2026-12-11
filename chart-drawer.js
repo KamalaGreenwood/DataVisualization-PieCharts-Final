@@ -40,7 +40,7 @@ const tickGroups = [
     },
     {
         id: "random-cw",
-        label: "Random CW (Rand1 + Rand2)",
+        label: "Random CW",
         alignments: [aggregate.Alignments.RAND1_CW, aggregate.Alignments.RAND2_CW],
         color: "#ff7f00",
         visible: true
@@ -54,33 +54,35 @@ const tooltip = d3.select("body")
     .style("z-index", "1000")
     .style("pointer-events", "none")
     .style("opacity", 0)
-    .style("background", "#222")
+    .style("background", "#2b2b2b")
     .style("color", "#fff")
     .style("padding", "6px 9px")
+    .style("border", "1px solid #666")
     .style("border-radius", "4px")
+    .style("box-shadow", "0 2px 8px rgba(0, 0, 0, 0.35)")
     .style("font-family", "Arial, sans-serif")
+    .style("font-size", "13px")
     .style("white-space", "pre-line");
 
 function createTickControls() {
-    const controls = d3.select("#main")
-        .append("div")
-        .attr("class", "tick-controls")
-        .style("display", "grid")
-        .style("grid-template-columns", "repeat(auto-fit, minmax(260px, 1fr))")
-        .style("gap", "8px 18px")
-        .style("margin", "12px 0")
+    const controls = d3.select("#tick-controls")
+        .style("display", "flex")
+        .style("flex-wrap", "wrap")
+        .style("align-items", "center")
+        .style("gap", "4px 10px")
+        .style("margin", "8px 0")
         .style("color", "#fff")
         .style("font", "14px Arial, sans-serif");
 
     controls.append("strong")
-        .style("grid-column", "1 / -1")
+        .style("flex", "1 0 100%")
         .text("Tick overlays");
 
     for (const group of tickGroups) {
         const row = controls.append("div")
             .style("display", "flex")
             .style("align-items", "center")
-            .style("gap", "8px");
+            .style("gap", "5px");
 
         row.append("input")
             .attr("type", "checkbox")
@@ -88,6 +90,8 @@ function createTickControls() {
             .on("change", function() {
                 group.visible = this.checked;
                 d3.selectAll(`.tick-overlay-${group.id}`)
+                    .style("display", group.visible ? null : "none");
+                d3.selectAll(`.summary-group-${group.id}`)
                     .style("display", group.visible ? null : "none");
             });
 
@@ -103,21 +107,33 @@ function createTickControls() {
  * @param {number} percentage Fraction assigned to the highlighted slice, from 0 to 1.
  * @returns {Promise<void>} Resolves after the overlay ticks have been added.
  */
-async function generateTicks(percentage) {
-    const piePaths = generatePiePaths(percentage, 0, true);
+async function drawPieViz(percentage) {
+    const card = d3.select("#main")
+        .append("div")
+        .attr("class", "pie-chart-card");
+    const piePaths = generatePiePaths(percentage, 0, true, card);
     const chart = d3.select(piePaths.node().parentNode);
     const radius = width / 2 - margin;
     const datasets = await Promise.all(tickGroups.map(async group => {
         const rows = await aggregate.filterByChart([percentage * 100], group.alignments);
+        const meanError = aggregate.calcAverageError(rows);
         return {
             group,
             histogram: aggregate.generateAnswerHistogram(rows, binRounding),
-            total: rows.length
+            total: rows.length,
+            metrics: {
+                averageAnswer: percentage * 100 + meanError,
+                meanError,
+                meanAbsoluteError: aggregate.calcAverageAbsError(rows),
+                errorStandardDeviation: aggregate.calcStdDevError(rows),
+                medianAnswer: percentage * 100 + aggregate.calcMedianError(rows)
+            }
         };
     }));
 
     const strokeWidth = radius * 2 * Math.PI / (100 / binRounding);
 
+    // Draw tick overlays for each alignment group's histogram
     for (const { group, histogram, total } of datasets) {
         const groupMaxCount = Math.max(1, ...Object.values(histogram));
         const tickLayer = chart.append("g")
@@ -137,25 +153,80 @@ async function generateTicks(percentage) {
                 .attr("stroke", group.color)
                 .attr("stroke-width", `${strokeWidth}px`)
                 .on("pointerenter pointermove", event => {
-                    const comparison = datasets
-                        .filter(dataset => dataset.group.visible)
-                        .map(dataset => {
-                            const responses = dataset.histogram[value] || 0;
-                            const share = dataset.total === 0
-                                ? 0
-                                : responses / dataset.total * 100;
-                            return `${dataset.group.label}: ${responses}/${dataset.total} (${share.toFixed(1)}%)`;
-                        })
-                        .join("\n");
-
                     tooltip
                         .style("opacity", 1)
                         .style("left", `${event.clientX + 10}px`)
-                        .style("top", `${event.clientY + 10}px`)
-                        .text(`Guess: ${value}%\n${comparison}`);
+                        .style("top", `${event.clientY + 10}px`);
+                    tooltip.selectAll("*").remove();
+                    tooltip.append("div")
+                        .style("font-weight", "bold")
+                        .style("margin-bottom", "4px")
+                        .text(`Guess: ${value}%`);
+
+                    for (const dataset of datasets.filter(item => item.group.visible)) {
+                        const responses = dataset.histogram[value] || 0;
+                        const share = dataset.total === 0
+                            ? 0
+                            : responses / dataset.total * 100;
+                        const row = tooltip.append("div")
+                            .style("display", "flex")
+                            .style("gap", "8px")
+                            .style("justify-content", "space-between");
+                        row.append("span")
+                            .style("color", dataset.group.color)
+                            .style("font-weight", "600")
+                            .text(`${dataset.group.label}:`);
+                        row.append("span")
+                            .text(`${responses}/${dataset.total} (${share.toFixed(1)}%)`);
+                    }
                 })
                 .on("pointerleave", () => tooltip.style("opacity", 0));
         }
+    }
+
+    // Draw aggregate data chart
+    const summary = card.append("div")
+        .attr("class", "chart-summary");
+    const table = summary.append("div")
+        .attr("class", "chart-summary-scroll")
+        .append("table")
+        .attr("class", "chart-summary-table");
+    table.append("caption")
+        .text(`Actual: ${percentage * 100}%`)
+        .style("font-size", "14pt");
+
+    const headers = [
+        "Alignment",
+        "Average answer",
+        "Mean abs error",
+        "Mean error",
+        "Error std dev",
+        "Median answer",
+        "Records"
+    ];
+    const headerRow = table.append("thead").append("tr");
+    for (const header of headers) {
+        headerRow.append("th")
+            .attr("scope", "col")
+            .text(header);
+    }
+
+    const body = table.append("tbody");
+    for (const { group, metrics, total } of datasets) {
+        const row = body.append("tr")
+            .attr("class", `summary-group summary-group-${group.id}`)
+            .style("display", group.visible ? null : "none");
+
+        row.append("th")
+            .attr("scope", "row")
+            .style("color", group.color)
+            .text(group.label);
+        row.append("td").text(`${metrics.averageAnswer.toFixed(2)}%`);
+        row.append("td").text(`${metrics.meanAbsoluteError.toFixed(2)}%`);
+        row.append("td").text(`${metrics.meanError.toFixed(2)}%`);
+        row.append("td").text(`${metrics.errorStandardDeviation.toFixed(2)}%`);
+        row.append("td").text(`${metrics.medianAnswer.toFixed(2)}%`);
+        row.append("td").text(total);
     }
 }
 
@@ -166,16 +237,18 @@ async function generateTicks(percentage) {
  * @param {boolean} clockwise Whether the chart sweeps clockwise from the start angle.
  * @returns A D3 selection containing the generated SVG path elements.
  */
-function generatePiePaths(percentage, alignmentDegrees, clockwise) {
+function generatePiePaths(percentage, alignmentDegrees, clockwise, container = d3.select("#main")) {
     const radius = width / 2 - margin;
     const startRadians = alignmentDegrees * (Math.PI / 180);
     const direction = clockwise ? 1 : -1;
     const endRadians = startRadians + direction * 2 * Math.PI;
 
-    const chart = d3.select("#main")
+    const chart = container
         .append("svg")
             .attr("width", width)
             .attr("height", width)
+            .attr("viewBox", `0 0 ${width} ${width}`)
+            .attr("class", "pie-chart-svg")
             .style("background-color", backgroundColor)
         .append("g")
             .attr("transform", `translate(${width / 2}, ${width / 2})`);
@@ -219,4 +292,4 @@ function generatePiePaths(percentage, alignmentDegrees, clockwise) {
 }
 
 createTickControls();
-await Promise.all(percentages.map(generateTicks));
+await Promise.all(percentages.map(drawPieViz));
